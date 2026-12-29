@@ -1,18 +1,19 @@
 import os
 from datetime import timedelta
+from dotenv import load_dotenv
 from passlib.context import CryptContext
 from jose import jwt
 
-# JWT Configuration
-# IMPORTANT: Set JWT_SECRET in .env file for production!
-# Never commit the actual secret key to version control
-JWT_SECRET = os.getenv("JWT_SECRET", "dev-secret-key-change-in-production")
-if JWT_SECRET == "dev-secret-key-change-in-production":
-    import warnings
-    warnings.warn(
-        "⚠️  WARNING: Using default JWT_SECRET. This is UNSAFE for production! "
-        "Set JWT_SECRET in your .env file.",
-        UserWarning
+load_dotenv()
+
+# JWT configuration. There is no default on purpose: a key that is public in the
+# source code would let anyone forge a login token.
+JWT_SECRET = os.getenv("JWT_SECRET", "")
+if len(JWT_SECRET) < 32:
+    raise RuntimeError(
+        "JWT_SECRET is missing or shorter than 32 characters. Generate one with: "
+        'python -c "import secrets; print(secrets.token_urlsafe(48))" '
+        "and set it in backend/.env"
     )
 ALGORITHM = "HS256"
 
