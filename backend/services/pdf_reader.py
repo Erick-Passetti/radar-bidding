@@ -4,11 +4,35 @@ PDF reading and analysis system for tender documents
 import os
 from typing import Dict, Optional
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 
 try:
     import requests
 except ImportError:
     requests = None
+
+# Documents are only downloaded from the portal the tenders come from. Accepting any
+# URL would let a user make the server call internal addresses (SSRF).
+ALLOWED_HOSTS = ("pncp.gov.br",)
+MAX_PDF_BYTES = 25 * 1024 * 1024
+MAX_REDIRECTS = 3
+
+
+def is_allowed_url(url: str) -> bool:
+    """True only for https URLs on an allowed host or one of its subdomains"""
+    try:
+        parts = urlsplit(url)
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    return (
+        parts.scheme == "https"
+        and port in (None, 443)
+        and parts.username is None
+        and any(host == h or host.endswith("." + h) for h in ALLOWED_HOSTS)
+    )
+
 
 class PDFReader:
     """Reads and extracts information from tender PDF documents"""
@@ -29,20 +53,49 @@ class PDFReader:
             return None
         
         try:
-            response = requests.get(url, timeout=30)
-            response.raise_for_status()
+            content = self._fetch(url)
+            if content is None:
+                return None
             
             # Save the file
             filename = f"tender_{tender_id}.pdf"
             file_path = self.upload_dir / filename
             
             with open(file_path, 'wb') as f:
-                f.write(response.content)
+                f.write(content)
             
             return str(file_path)
         except Exception as e:
             print(f"Error downloading PDF: {e}")
             return None
+    
+    def _fetch(self, url: str) -> Optional[bytes]:
+        """Downloads a PDF, checking every redirect against the allowed hosts"""
+        for _ in range(MAX_REDIRECTS + 1):
+            if not is_allowed_url(url):
+                print("Download refused: URL is not on an allowed host")
+                return None
+            
+            with requests.get(url, timeout=30, stream=True, allow_redirects=False) as response:
+                if response.is_redirect:
+                    url = urljoin(url, response.headers["Location"])
+                    continue
+                
+                response.raise_for_status()
+                content = bytearray()
+                for chunk in response.iter_content(64 * 1024):
+                    content.extend(chunk)
+                    if len(content) > MAX_PDF_BYTES:
+                        print("Download refused: file is too large")
+                        return None
+                
+                if not content.startswith(b"%PDF-"):
+                    print("Download refused: file is not a PDF")
+                    return None
+                return bytes(content)
+        
+        print("Download refused: too many redirects")
+        return None
     
     def extract_text(self, pdf_path: str) -> Optional[str]:
         """
