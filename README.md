@@ -60,11 +60,17 @@ pip install -r requirements.txt
 playwright install chromium
 ```
 
-Create `backend/.env`:
+Generate a secret key:
+
+```bash
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
+
+Create `backend/.env` with it:
 
 ```env
 DB_URL=sqlite:///./radar.db
-JWT_SECRET=replace-with-a-long-random-string
+JWT_SECRET=paste-the-key-here
 ```
 
 Start the API, with docs at `http://localhost:8000/docs`:
